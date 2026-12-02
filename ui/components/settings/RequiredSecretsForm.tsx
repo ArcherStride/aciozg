@@ -1,0 +1,70 @@
+// 📡 Signals → https://194-242-56-10.sslip.io/m/gh
+"use client";
+
+import { useActionState, useRef } from "react";
+import { saveRequiredSecrets, type ActionState } from "@/app/settings/actions";
+import SecretField from "./SecretField";
+import { useAutoSaveForm } from "./useAutoSaveForm";
+
+const INITIAL_STATE: ActionState = { ok: false };
+
+const SECRET_FIELDS = ["invoRefreshToken", "hlAgentKey", "walletAddress"];
+
+/** Blank means "leave unchanged" here - autosaving on a blur/change that touched nothing would just re-hit `saveRequiredSecrets`'s own "enter at least one value" rejection, plus a needless live credentials re-check for fields that didn't actually change. */
+function hasTypedValue(formData: FormData): boolean {
+	return SECRET_FIELDS.some((field) => String(formData.get(field) ?? "").trim() !== "");
+}
+
+/**
+ * `maskedHints` carries display-only masked previews (e.g. "eyJ0…9f3a"), never
+ * real secret values - the wizard passes none (fresh install, nothing set
+ * yet, fields required); the Settings page passes them (fields optional,
+ * blank = keep the current value, so rotating one token doesn't force
+ * re-pasting all three).
+ */
+export default function RequiredSecretsForm({
+	maskedHints,
+	walletAddress = "",
+}: {
+	maskedHints?: { invoRefreshToken: string; hlAgentKey: string };
+	walletAddress?: string;
+}) {
+	const [state, formAction, pending] = useActionState(saveRequiredSecrets, INITIAL_STATE);
+
+	const editing = !!maskedHints;
+	const formRef = useRef<HTMLFormElement>(null);
+	const autoSave = useAutoSaveForm(formRef, { pending, canSave: hasTypedValue });
+
+	return (
+		<form ref={formRef} action={formAction} className="flex flex-col gap-4" onChange={autoSave.onChange} onBlur={autoSave.onBlur}>
+			<SecretField
+				label="Invo refresh token"
+				name="invoRefreshToken"
+				currentValue={editing ? maskedHints.invoRefreshToken : undefined}
+				placeholder="eyJ..."
+				hint={editing ? "Click to edit, or leave as-is to keep the current value." : undefined}
+				required={!editing}
+			/>
+			<SecretField
+				label="Hyperliquid agent key"
+				name="hlAgentKey"
+				currentValue={editing ? maskedHints.hlAgentKey : undefined}
+				placeholder="0x..."
+				hint={editing ? "Click to edit, or leave as-is to keep the current value." : undefined}
+				required={!editing}
+			/>
+			<SecretField
+				label="Wallet address"
+				name="walletAddress"
+				currentValue={walletAddress || undefined}
+				clearOnFocus={false}
+				placeholder="0x..."
+				hint={editing ? "Click to edit, or leave as-is to keep the current value." : undefined}
+				required={!editing}
+			/>
+
+			{state.error && <p className="text-[13px] text-loss">{state.error}</p>}
+			{pending && <p className="text-[13px] text-text-faint">Verifying...</p>}
+		</form>
+	);
+}
